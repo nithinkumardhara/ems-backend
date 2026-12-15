@@ -60,9 +60,7 @@ pipeline {
 
         // STAGE 3: LOGIN AND PUSH TO DOCKER HUB
         stage('Push Docker Image') {
-
             steps {
-
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'dockerhub-credentials',
@@ -70,37 +68,44 @@ pipeline {
                         passwordVariable: 'DOCKER_HUB_PASSWORD'
                     )
                 ]) {
+                    powershell '''
+                        $ErrorActionPreference = "Stop"
 
-                    bat '''
-                        @echo off
+                        Write-Host "Logging in to Docker Hub..."
 
-                        echo Logging in to Docker Hub...
+                        $env:DOCKER_HUB_PASSWORD |
+                            docker login `
+                                --username $env:DOCKER_HUB_USERNAME `
+                                --password-stdin
 
-                        echo %DOCKER_HUB_PASSWORD% | docker login -u "%DOCKER_HUB_USERNAME%" --password-stdin
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Docker Hub login failed."
+                        }
 
-                        if errorlevel 1 exit /b 1
+                        Write-Host "Docker Hub login successful."
 
-                        echo Docker Hub login successful.
+                        Write-Host "Pushing versioned image..."
+                        docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
 
-                        echo Pushing versioned Docker image...
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Versioned image push failed."
+                        }
 
-                        docker push %IMAGE_NAME%:%IMAGE_TAG%
+                        Write-Host "Creating latest tag..."
+                        docker tag "$env:IMAGE_NAME`:$env:IMAGE_TAG" "$env:IMAGE_NAME`:latest"
 
-                        if errorlevel 1 exit /b 1
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Docker image tagging failed."
+                        }
 
-                        echo Creating latest image tag...
+                        Write-Host "Pushing latest image..."
+                        docker push "$env:IMAGE_NAME`:latest"
 
-                        docker tag %IMAGE_NAME%:%IMAGE_TAG% %IMAGE_NAME%:latest
+                        if ($LASTEXITCODE -ne 0) {
+                            throw "Latest image push failed."
+                        }
 
-                        if errorlevel 1 exit /b 1
-
-                        echo Pushing latest image...
-
-                        docker push %IMAGE_NAME%:latest
-
-                        if errorlevel 1 exit /b 1
-
-                        echo Docker images pushed successfully.
+                        Write-Host "Docker images pushed successfully."
                     '''
                 }
             }
