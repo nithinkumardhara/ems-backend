@@ -57,8 +57,8 @@ pipeline {
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'dockerhub-credentials',
-                        usernameVariable: 'DOCKER_USER',
-                        passwordVariable: 'DOCKER_TOKEN'
+                        usernameVariable: 'DOCKER_HUB_USERNAME',
+                        passwordVariable: 'DOCKER_HUB_PASSWORD'
                     )
                 ]) {
 
@@ -69,9 +69,9 @@ pipeline {
 
                             Write-Host "Logging in to Docker Hub..."
 
-                            $env:DOCKER_TOKEN |
+                            $env:DOCKER_HUB_PASSWORD |
                                 docker login `
-                                --username $env:DOCKER_USER `
+                                --username $env:DOCKER_HUB_USERNAME `
                                 --password-stdin
 
                             if ($LASTEXITCODE -ne 0) {
