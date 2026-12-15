@@ -59,7 +59,7 @@ pipeline {
         }
 
         // STAGE 3: LOGIN AND PUSH TO DOCKER HUB
-        stage('Push Docker Image') {
+       stage('Push Docker Image') {
             steps {
                 withCredentials([
                     usernamePassword(
@@ -71,41 +71,77 @@ pipeline {
                     powershell '''
                         $ErrorActionPreference = "Stop"
 
-                        Write-Host "Logging in to Docker Hub..."
+                        $username = $env:DOCKER_HUB_USERNAME.Trim()
+                        $password = $env:DOCKER_HUB_PASSWORD.Trim()
 
-                        $env:DOCKER_HUB_PASSWORD |
-                            docker login `
-                                --username $env:DOCKER_HUB_USERNAME `
-                                --password-stdin
+                        Write-Host "Checking Jenkins credential binding..."
+                        Write-Host "Docker Hub username: $username"
+                        Write-Host "Token received: $(if ($password.Length -gt 0) { 'YES' } else { 'NO' })"
+                        Write-Host "Token length: $($password.Length)"
 
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Docker Hub login failed."
+                        if ([string]::IsNullOrWhiteSpace($username)) {
+                            throw "Docker Hub username is empty."
                         }
 
-                        Write-Host "Docker Hub login successful."
-
-                        Write-Host "Pushing versioned image..."
-                        docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
-
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Versioned image push failed."
+                        if ([string]::IsNullOrWhiteSpace($password)) {
+                            throw "Docker Hub token is empty."
                         }
 
-                        Write-Host "Creating latest tag..."
-                        docker tag "$env:IMAGE_NAME`:$env:IMAGE_TAG" "$env:IMAGE_NAME`:latest"
+                        # Write token to a temporary file without printing it.
+                        $passwordFile = Join-Path $env:TEMP (
+                            "dockerhub-" + [guid]::NewGuid().ToString("N") + ".txt"
+                        )
 
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Docker image tagging failed."
+                        try {
+                            Set-Content -Path $passwordFile `
+                                -Value $password `
+                                -NoNewline `
+                                -Encoding ASCII
+
+                            Write-Host "Testing Docker Hub authentication..."
+
+                            # Use CMD redirection to provide the token through stdin.
+                            $cmdLine = 'docker login --username "' +
+                                $username +
+                                '" --password-stdin < "' +
+                                $passwordFile +
+                                '"'
+
+                            & $env:ComSpec /d /c $cmdLine
+                            $loginExitCode = $LASTEXITCODE
+
+                            if ($loginExitCode -ne 0) {
+                                throw "Docker Hub authentication failed. Exit code: $loginExitCode"
+                            }
+
+                            Write-Host "Docker Hub authentication successful."
+
+                            # Continue with image publishing.
+                            docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Versioned image push failed."
+                            }
+
+                            docker tag "$env:IMAGE_NAME`:$env:IMAGE_TAG" "$env:IMAGE_NAME`:latest"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Image tagging failed."
+                            }
+
+                            docker push "$env:IMAGE_NAME`:latest"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Latest image push failed."
+                            }
+
+                            Write-Host "Both images pushed successfully."
                         }
-
-                        Write-Host "Pushing latest image..."
-                        docker push "$env:IMAGE_NAME`:latest"
-
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Latest image push failed."
+                        finally {
+                            if (Test-Path $passwordFile) {
+                                Remove-Item $passwordFile -Force
+                            }
                         }
-
-                        Write-Host "Docker images pushed successfully."
                     '''
                 }
             }
