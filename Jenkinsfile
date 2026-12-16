@@ -66,20 +66,19 @@ pipeline {
                             throw "Docker Hub credentials are empty."
                         }
 
-                        # --no-store prevents Windows Credential Manager issues in CI.
-                        # Pipe the token via PowerShell; --password-stdin avoids CLI exposure.
-                        Write-Host "Authenticating to Docker Hub..."
-                        $password | docker login `
-                            --username $username `
-                            --password-stdin `
-                            --no-store
+                        Write-Host "Authenticating to Docker Hub as $username ..."
+
+                        # Pipe token via stdin. This is the standard, portable method.
+                        $password | docker login --username $username --password-stdin
 
                         if ($LASTEXITCODE -ne 0) {
-                            throw "Docker Hub login failed."
+                            throw "Docker Hub login failed (exit $LASTEXITCODE)."
                         }
 
-                        $tagged   = "$env:IMAGE_NAME`:$env:IMAGE_TAG"
-                        $latest   = "$env:IMAGE_NAME`:latest"
+                        Write-Host "Docker Hub authentication successful."
+
+                        $tagged = "$env:IMAGE_NAME`:$env:IMAGE_TAG"
+                        $latest = "$env:IMAGE_NAME`:latest"
 
                         Write-Host "Pushing $tagged ..."
                         docker push $tagged
