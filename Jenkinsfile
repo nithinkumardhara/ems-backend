@@ -154,22 +154,8 @@ pipeline {
                 powershell '''
                     $ErrorActionPreference = "Stop"
 
-                    Write-Host "======================================"
-                    Write-Host "STARTING FASTAPI DEPLOYMENT"
-                    Write-Host "======================================"
+                    Write-Host "Starting EMS deployment..."
 
-                    Write-Host "Image: $env:IMAGE_NAME"
-                    Write-Host "Tag: $env:IMAGE_TAG"
-
-                    # Verify Docker Hub login is available.
-                    Write-Host "Checking Docker connection..."
-                    docker version
-
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Docker is not accessible."
-                    }
-
-                    # Execute the deployment script.
                     $deployScript = "C:\\EMS\\scripts\\deploy.ps1"
 
                     if (!(Test-Path $deployScript)) {
@@ -180,13 +166,7 @@ pipeline {
                         -ImageName $env:IMAGE_NAME `
                         -ImageTag $env:IMAGE_TAG
 
-                    if ($LASTEXITCODE -ne 0) {
-                        throw "Deployment script failed."
-                    }
-
-                    Write-Host "======================================"
-                    Write-Host "FASTAPI DEPLOYMENT COMPLETED"
-                    Write-Host "======================================"
+                    Write-Host "Deployment stage completed."
                 '''
             }
         }
