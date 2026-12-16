@@ -147,6 +147,50 @@ pipeline {
             }
         }
 
+
+        // STAGE 4: DEPLOY FASTAPI APPLICATION
+        stage('Deploy FastAPI Application') {
+            steps {
+                powershell '''
+                    $ErrorActionPreference = "Stop"
+
+                    Write-Host "======================================"
+                    Write-Host "STARTING FASTAPI DEPLOYMENT"
+                    Write-Host "======================================"
+
+                    Write-Host "Image: $env:IMAGE_NAME"
+                    Write-Host "Tag: $env:IMAGE_TAG"
+
+                    # Verify Docker Hub login is available.
+                    Write-Host "Checking Docker connection..."
+                    docker version
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Docker is not accessible."
+                    }
+
+                    # Execute the deployment script.
+                    $deployScript = "C:\\EMS\\scripts\\deploy.ps1"
+
+                    if (!(Test-Path $deployScript)) {
+                        throw "Deployment script not found: $deployScript"
+                    }
+
+                    & $deployScript `
+                        -ImageName $env:IMAGE_NAME `
+                        -ImageTag $env:IMAGE_TAG
+
+                    if ($LASTEXITCODE -ne 0) {
+                        throw "Deployment script failed."
+                    }
+
+                    Write-Host "======================================"
+                    Write-Host "FASTAPI DEPLOYMENT COMPLETED"
+                    Write-Host "======================================"
+                '''
+            }
+        }
+
     }
 
     post {
@@ -154,7 +198,7 @@ pipeline {
         success {
 
             echo '======================================'
-            echo 'CI PIPELINE COMPLETED SUCCESSFULLY'
+            echo 'CI/CD PIPELINE COMPLETED SUCCESSFULLY'
             echo '======================================'
 
             echo "Published image: nithinvajra/ems-backend:${env.BUILD_NUMBER}"
