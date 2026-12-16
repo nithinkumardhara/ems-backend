@@ -8,45 +8,57 @@ pipeline {
         timestamps()
         disableConcurrentBuilds()
         skipDefaultCheckout(true)
-        timeout(time: 30, unit: 'MINUTES')   // prevent hung builds
     }
 
     environment {
         IMAGE_NAME = 'nithinvajra/ems-backend'
-        // BUILD_NUMBER is already available as env.BUILD_NUMBER
     }
 
     stages {
 
-        stage('Checkout') {
+        // STAGE 1: CHECKOUT SOURCE CODE
+        stage('Checkout Source Code') {
+
             steps {
+
                 checkout scm
+
                 script {
                     env.IMAGE_TAG = env.BUILD_NUMBER
                 }
-                echo "Source checked out. Image tag: ${env.IMAGE_TAG}"
+
+                echo 'GitHub source code downloaded successfully'
+                echo "Docker image tag: ${env.IMAGE_TAG}"
             }
         }
 
+        // STAGE 2: BUILD DOCKER IMAGE
         stage('Build Docker Image') {
+
             steps {
-                powershell '''
-                    $ErrorActionPreference = "Stop"
 
-                    Write-Host "Verifying Docker daemon..."
+                bat '''
+                    @echo off
+
+                    echo Checking Docker connection...
+
                     docker version
-                    if ($LASTEXITCODE -ne 0) { throw "Docker daemon is not reachable." }
 
-                    Write-Host "Building $env:IMAGE_NAME:$env:IMAGE_TAG ..."
-                    docker build --pull -t "$env:IMAGE_NAME`:$env:IMAGE_TAG" .
-                    if ($LASTEXITCODE -ne 0) { throw "Docker build failed." }
+                    if errorlevel 1 exit /b 1
 
-                    Write-Host "Build succeeded."
+                    echo Building FastAPI Docker image...
+
+                    docker build --pull -t %IMAGE_NAME%:%IMAGE_TAG% .
+
+                    if errorlevel 1 exit /b 1
+
+                    echo Docker image built successfully.
                 '''
             }
         }
 
-        stage('Push to Docker Hub') {
+        // STAGE 3: LOGIN AND PUSH TO DOCKER HUB
+       stage('Push Docker Image') {
             steps {
                 withCredentials([
                     usernamePassword(
@@ -61,42 +73,80 @@ pipeline {
                         $username = $env:DOCKER_HUB_USERNAME.Trim()
                         $password = $env:DOCKER_HUB_PASSWORD.Trim()
 
-                        if ([string]::IsNullOrWhiteSpace($username) -or
-                            [string]::IsNullOrWhiteSpace($password)) {
-                            throw "Docker Hub credentials are empty."
+                        Write-Host "Checking Jenkins credential binding..."
+                        Write-Host "Docker Hub username: $username"
+                        Write-Host "Token received: $(if ($password.Length -gt 0) { 'YES' } else { 'NO' })"
+                        Write-Host "Token length: $($password.Length)"
+
+                        if ([string]::IsNullOrWhiteSpace($username)) {
+                            throw "Docker Hub username is empty."
                         }
 
-                        Write-Host "Authenticating to Docker Hub as $username ..."
-
-                        # Pipe token via stdin. This is the standard, portable method.
-                        $password | docker login --username $username --password-stdin
-
-                        if ($LASTEXITCODE -ne 0) {
-                            throw "Docker Hub login failed (exit $LASTEXITCODE)."
+                        if ([string]::IsNullOrWhiteSpace($password)) {
+                            throw "Docker Hub token is empty."
                         }
 
-                        Write-Host "Docker Hub authentication successful."
+                        # Write token to a temporary file without printing it.
+                        $passwordFile = Join-Path $env:TEMP (
+                            "dockerhub-" + [guid]::NewGuid().ToString("N") + ".txt"
+                        )
 
-                        $tagged = "$env:IMAGE_NAME`:$env:IMAGE_TAG"
-                        $latest = "$env:IMAGE_NAME`:latest"
+                        try {
+                            Set-Content -Path $passwordFile `
+                                -Value $password `
+                                -NoNewline `
+                                -Encoding ASCII
 
-                        Write-Host "Pushing $tagged ..."
-                        docker push $tagged
-                        if ($LASTEXITCODE -ne 0) { throw "Versioned image push failed." }
+                            Write-Host "Testing Docker Hub authentication..."
 
-                        Write-Host "Tagging and pushing $latest ..."
-                        docker tag $tagged $latest
-                        if ($LASTEXITCODE -ne 0) { throw "Image tagging failed." }
+                            # Use CMD redirection to provide the token through stdin.
+                            $cmdLine = 'docker login --username "' +
+                                $username +
+                                '" --password-stdin < "' +
+                                $passwordFile +
+                                '"'
 
-                        docker push $latest
-                        if ($LASTEXITCODE -ne 0) { throw "Latest image push failed." }
+                            & $env:ComSpec /d /c $cmdLine
+                            $loginExitCode = $LASTEXITCODE
 
-                        Write-Host "Image published successfully."
+                            if ($loginExitCode -ne 0) {
+                                throw "Docker Hub authentication failed. Exit code: $loginExitCode"
+                            }
+
+                            Write-Host "Docker Hub authentication successful."
+
+                            # Continue with image publishing.
+                            docker push "$env:IMAGE_NAME`:$env:IMAGE_TAG"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Versioned image push failed."
+                            }
+
+                            docker tag "$env:IMAGE_NAME`:$env:IMAGE_TAG" "$env:IMAGE_NAME`:latest"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Image tagging failed."
+                            }
+
+                            docker push "$env:IMAGE_NAME`:latest"
+
+                            if ($LASTEXITCODE -ne 0) {
+                                throw "Latest image push failed."
+                            }
+
+                            Write-Host "Both images pushed successfully."
+                        }
+                        finally {
+                            if (Test-Path $passwordFile) {
+                                Remove-Item $passwordFile -Force
+                            }
+                        }
                     '''
                 }
             }
         }
 
+        // STAGE 4: DEPLOY FASTAPI APPLICATION
         stage('Deploy to Host') {
             steps {
                 powershell '''
@@ -113,22 +163,36 @@ pipeline {
                 '''
             }
         }
+
     }
 
     post {
+
         success {
+
             echo '======================================'
             echo 'CI/CD PIPELINE COMPLETED SUCCESSFULLY'
-            echo "Published: nithinvajra/ems-backend:${env.BUILD_NUMBER}"
             echo '======================================'
+
+            echo "Published image: nithinvajra/ems-backend:${env.BUILD_NUMBER}"
         }
+
         failure {
-            echo 'CI PIPELINE FAILED — check console output above.'
+
+            echo 'CI PIPELINE FAILED'
+            echo 'Please check the Jenkins Console Output.'
         }
+
         always {
-            // With --no-store, logout is usually unnecessary, but it keeps the
-            // Docker config clean on shared agents. Ignore errors intentionally.
-            bat(returnStatus: true, script: 'docker logout')
+
+            echo 'Cleaning Docker Hub login session...'
+
+            bat(
+                returnStatus: true,
+                script: 'docker logout'
+            )
+
+            echo 'Pipeline execution finished.'
         }
     }
 }
