@@ -103,7 +103,7 @@ pipeline {
                 powershell '''
                     $ErrorActionPreference = "Stop"
 
-                    $deployScript = "C:\EMS\scripts\deploy.ps1"
+                    $deployScript = "C:\\EMS\\scripts\\deploy.ps1"
                     if (-not (Test-Path $deployScript)) {
                         throw "Deployment script not found: $deployScript"
                     }
