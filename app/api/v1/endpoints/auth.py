@@ -158,9 +158,9 @@ async def link_identity(id_token_value: str, user: User = Depends(current_user),
     return {"success": True, "message": "Google identity linked"}
 
 
-# @app.get("/version")
-# async def get_version():
-#     return {
-#         "version": "1.0.1",
-#         "message": "Updated application"
-#     }
+@app.get("/version")
+async def get_version():
+    return {
+        "version": "1.0.1",
+        "message": "Updated application"
+    }
