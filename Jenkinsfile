@@ -232,23 +232,65 @@ pipeline {
     stage('Verify') {
         steps {
             powershell '''
+                $ErrorActionPreference = "Continue"
+
+                Write-Host "Waiting for EMS container startup..."
+
                 Start-Sleep -Seconds 15
 
-                $container = docker ps `
-                    --filter "name=^%APP_NAME%$" `
-                    --filter "status=running" `
-                    --format "{{.Names}}"
+                $containerName = $env:APP_NAME
 
-                if ($container -ne "%APP_NAME%") {
-                    Write-Error "Container is not running!"
-                    docker logs %APP_NAME%
+                Write-Host "Checking container: $containerName"
+
+                # Get actual container status
+                $statusOutput = docker inspect `
+                    --format "{{.State.Status}}" `
+                    $containerName 2>&1
+
+                $inspectExitCode = $LASTEXITCODE
+
+                if ($inspectExitCode -ne 0) {
+
+                    Write-Host "Container does not exist!"
+
+                    $statusOutput | ForEach-Object {
+                        Write-Host $_
+                    }
+
                     exit 1
                 }
 
-                Write-Host "Container is running successfully."
+                $containerStatus = ($statusOutput | Out-String).Trim()
+
+                Write-Host "Container status: $containerStatus"
+
+                # Check whether container is running
+                if ($containerStatus -ne "running") {
+
+                    Write-Host "Container failed to start!"
+
+                    Write-Host "Container logs:"
+
+                    $logs = docker logs --tail 100 $containerName 2>&1
+
+                    $logs | ForEach-Object {
+                        Write-Host $_
+                    }
+
+                    exit 1
+                }
+
+                Write-Host "EMS container is running successfully!"
+
+                docker ps --filter "name=$containerName"
+
+                if ($LASTEXITCODE -ne 0) {
+                    exit 1
+                }
             '''
         }
     }
+
   }
   post {
     always { bat 'docker image prune -f' }
