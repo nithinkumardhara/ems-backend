@@ -230,10 +230,24 @@ pipeline {
       }
     }
     stage('Verify') {
-      steps {
-        bat 'timeout /t 15 /nobreak > nul'
-        bat 'docker ps --filter "name=%APP_NAME%"'
-      }
+        steps {
+            powershell '''
+                Start-Sleep -Seconds 15
+
+                $container = docker ps `
+                    --filter "name=^%APP_NAME%$" `
+                    --filter "status=running" `
+                    --format "{{.Names}}"
+
+                if ($container -ne "%APP_NAME%") {
+                    Write-Error "Container is not running!"
+                    docker logs %APP_NAME%
+                    exit 1
+                }
+
+                Write-Host "Container is running successfully."
+            '''
+        }
     }
   }
   post {
